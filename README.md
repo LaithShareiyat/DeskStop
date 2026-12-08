@@ -124,3 +124,7 @@ DeskStop is free. If it's saved you from tidying your desktop one more time, a c
 ## License
 
 Copyright © 2026 Laith Sh. Licensed under the [GNU General Public License v3.0](LICENSE).
+
+<p align="center">
+  <a href="https://macbrowse.com"><img src="https://macbrowse.com/badge/listed-light.svg" alt="Listed on Mac Browse" width="220" height="48"></a>
+</p>
