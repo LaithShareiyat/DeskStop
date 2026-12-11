@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeskStop: put your desktop back after you dock or undock</title>
+<meta name="description" content="Puts your desktop icons and monitor layout back when you dock or undock your Mac. Free and open source.">
+<link rel="icon" href="images/icon.png">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d1d1f; --muted: #6e6e73; --card: #f5f5f7; --line: #e3e3e8; --accent: #0a6cff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #101216; --fg: #f5f5f7; --muted: #a1a1a6; --card: #1b1e24; --line: #2a2e36; --accent: #4f8dff; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 56px 20px 40px; }
+  img { max-width: 100%; height: auto; }
+  a { color: var(--accent); }
+  .hero { text-align: center; }
+  .hero .icon { width: 112px; height: 112px; }
+  h1 { font-size: 52px; line-height: 1.1; margin: 12px 0 10px; letter-spacing: -0.02em; }
+  .tagline { font-size: 22px; color: var(--muted); max-width: 640px; margin: 0 auto 26px; }
+  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .button {
+    display: inline-block; padding: 12px 22px; border-radius: 12px; font-weight: 600; text-decoration: none;
+    border: 1px solid var(--line); color: var(--fg); background: var(--card);
+  }
+  .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .facts { color: var(--muted); font-size: 15px; margin-top: 16px; }
+  .demo { margin: 40px 0 8px; border-radius: 14px; border: 1px solid var(--line); display: block; }
+  h2 { font-size: 30px; margin: 56px 0 14px; letter-spacing: -0.01em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .shots { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+  .shots img { width: 280px; border-radius: 14px; }
+  .wide { margin-top: 18px; border-radius: 14px; border: 1px solid var(--line); }
+  ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .note { color: var(--muted); font-size: 15px; }
+  footer { text-align: center; margin-top: 64px; padding-top: 28px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+  footer p { margin: 10px 0; }
+  .badges { display: flex; gap: 18px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 18px 0; }
+  @media (max-width: 600px) { h1 { font-size: 40px; } .tagline { font-size: 19px; } main { padding-top: 36px; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <img class="icon" src="images/icon.png" alt="DeskStop app icon">
+    <h1>DeskStop</h1>
+    <p class="tagline">Puts your desktop icons and monitor layout back when you dock or undock your Mac.</p>
+    <div class="buttons">
+      <a class="button primary" href="https://github.com/LaithShareiyat/DeskStop/releases/latest">Download for Mac</a>
+      <a class="button" href="https://github.com/LaithShareiyat/DeskStop">View on GitHub</a>
+    </div>
+    <p class="facts">Free and open source · macOS 14 or later · Apple silicon and Intel</p>
+  </section>
+
+  <img class="demo" src="images/demo.gif" alt="Animation of desktop icons piling up when a monitor is unplugged, and DeskStop putting them back">
+
+  <h2>The problem</h2>
+  <p>When you dock or undock your Mac, macOS can change which display is your main one, leaving the icons and folders on your desktop rearranged and stacked on top of each other.</p>
+  <p>DeskStop is a menu bar app that saves how your desktop is laid out for each display setup and puts it back, automatically if you want, whenever your displays change.</p>
+
+  <h2>What it does</h2>
+  <div class="grid">
+    <div class="card"><h3>A layout for each display setup</h3><p>Your laptop on its own, docked at the office and docked at home each keep their own layouts.</p></div>
+    <div class="card"><h3>More than icons</h3><p>A layout can also restore where each monitor sits and which one is main, resolution and refresh rate, and open the apps you choose.</p></div>
+    <div class="card"><h3>Auto-restore</h3><p>Pick one layout per display setup and it's restored when you plug in or unplug.</p></div>
+    <div class="card"><h3>Undo</h3><p>Changed your mind? Undo Last Restore puts your icons back as they were.</p></div>
+    <div class="card"><h3>Shortcuts and automation</h3><p>Keyboard shortcuts, schedules, Shortcuts actions and <code>deskstop://</code> links.</p></div>
+    <div class="card"><h3>Hide desktop icons</h3><p>Cover your icons with your wallpaper or a picture you choose. In beta, hide them while you share your screen.</p></div>
+  </div>
+
+  <div class="shots">
+    <img src="images/panel-layouts.png" alt="The DeskStop menu bar panel listing saved layouts">
+    <img src="images/panel-desktop.png" alt="The Desktop tab of the panel, with controls to hide desktop icons">
+  </div>
+  <img class="wide" src="images/settings-layouts.png" alt="DeskStop Settings, showing what a layout restores">
+
+  <h2>Install</h2>
+  <ol>
+    <li>Download <code>DeskStop-x.y.z.zip</code> from the <a href="https://github.com/LaithShareiyat/DeskStop/releases/latest">latest release</a>, unzip it, and drag DeskStop into Applications.</li>
+    <li>Open it. The first time, macOS blocks it because it isn't notarized by Apple. Click <strong>Done</strong>.</li>
+    <li>Open <strong>System Settings › Privacy &amp; Security</strong>, scroll to <strong>Security</strong>, and click <strong>Open Anyway</strong>. You only need to do this once.</li>
+  </ol>
+  <p class="note">Prefer to build it yourself? The <a href="https://github.com/LaithShareiyat/DeskStop#install">README</a> shows how.</p>
+  <p class="note">DeskStop works with desktops you arrange yourself. If yours uses Sort By (Name, Kind, Tags) or Stacks, macOS keeps the icons in order for you and DeskStop can't move them.</p>
+
+  <h2>Privacy</h2>
+  <p>No account, analytics or tracking. The only network activity is a once-a-day update check to GitHub, which you can turn off. Your layouts stay on your Mac.</p>
+
+  <footer>
+    <p>DeskStop is free. If it's saved you from tidying your desktop one more time, a coffee would be very much appreciated.</p>
+    <div class="badges">
+      <a href="https://www.buymeacoffee.com/LaithSh"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" width="217" alt="Buy Me a Coffee"></a>
+      <a href="https://macbrowse.com"><img src="https://macbrowse.com/badge/listed-light.svg" alt="Listed on Mac Browse" width="220" height="48"></a>
+    </div>
+    <p>Interface design inspired by <a href="https://github.com/vorssaint/vorssaint-utils">Vorssaint</a>.</p>
+    <p>Copyright © 2026 Laith Sh · <a href="https://github.com/LaithShareiyat/DeskStop/blob/main/LICENSE">GPL-3.0</a> · <a href="https://github.com/LaithShareiyat/DeskStop">Source code</a></p>
+  </footer>
+</main>
+</body>
+</html>
