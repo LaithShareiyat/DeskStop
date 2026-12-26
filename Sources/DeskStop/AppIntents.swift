@@ -171,7 +171,7 @@ enum LayoutRestorer {
         guard plan.writesIcons else {
             return "Restored \u{201C}\(stored.name)\u{201D}. \(plan.nonIconSummary ?? "")\(arrangementNote)"
         }
-        let result = try IconArrangement.restore(positions: stored.positions)
+        let result = try IconArrangement.restore(stored)
         NSLog("DeskStop AppIntent restore '\(stored.name)': \(result.succeeded)/\(result.attempted)")
         let notes = result.notes.map { " " + $0 }.joined()
         if !result.hasProblems {

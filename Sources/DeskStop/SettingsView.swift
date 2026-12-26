@@ -42,7 +42,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 
     var subtitle: String {
         switch self {
-        case .general: return "Startup, appearance, notifications and hidden icons."
+        case .general: return "Startup, appearance, notifications, desktop changes and hidden icons."
         case .layouts: return "What each layout restores, its shortcut and its apps."
         case .displays: return "Name the display setups DeskStop knows about, and give them icons."
         case .shortcuts: return "Keyboard shortcuts that work in any app."
@@ -390,6 +390,20 @@ private struct GeneralSettings: View {
             }
         }
         SettingsCard {
+            SettingsRow(symbol: "arrow.triangle.2.circlepath", title: "When the desktop changes",
+                        caption: desktopChangeCaption,
+                        captionColor: askNeedsNotifications ? .orange : .secondary,
+                        tint: askNeedsNotifications ? .orange : .accentColor) {
+                Picker("When the desktop changes",
+                       selection: Binding(get: { model.snapshot.desktopChangeMode },
+                                          set: { actions.setDesktopChangeMode($0) })) {
+                    ForEach(DesktopChangeMode.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+            }
+        }
+        SettingsCard {
             SettingsRow(symbol: "photo", title: "Hide icons behind",
                         caption: coverCaption,
                         captionColor: pictureMissing ? .orange : .secondary,
@@ -419,6 +433,20 @@ private struct GeneralSettings: View {
         // The setting reads as general, so say where it applies: both
         // features put the same cover over the desktop.
         Footnote(text: "Used by both ways of hiding your icons: Hide desktop icons, in the menu bar panel's Desktop tab or with its shortcut, and Hide icons while screen sharing, under Experimental.")
+    }
+
+    /// Ask first works through a notification macOS isn't showing.
+    private var askNeedsNotifications: Bool {
+        model.snapshot.desktopChangeMode == .ask && model.notificationWarning != nil
+    }
+
+    private var desktopChangeCaption: String {
+        if askNeedsNotifications { return "Ask first needs notifications. Turn them on above." }
+        switch model.snapshot.desktopChangeMode {
+        case .off: return "Layouts change only when you save them."
+        case .ask: return "DeskStop asks before updating the layout you're using."
+        case .automatic: return "DeskStop keeps the layout you're using up to date."
+        }
     }
 
     private var pictureMissing: Bool { model.snapshot.hiddenIconsPictureMissing }

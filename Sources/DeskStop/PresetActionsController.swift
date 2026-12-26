@@ -263,6 +263,7 @@ final class PresetActionsController: NSObject {
         try? presetStore.delete(id: id)
         hotkeyConfig.clear(forPresetID: id)
         defaults.clearAnyReferencesTo(presetID: id)
+        DesktopWatcher.layoutDeleted(id)
         hotkeysChanged()
         rebuildMenu()
     }
@@ -539,7 +540,7 @@ final class PresetActionsController: NSObject {
             return
         }
         do {
-            let result = try IconArrangement.restore(positions: preset.positions)
+            let result = try IconArrangement.restore(preset)
             NSLog("DeskStop restore '\(preset.name)' (id=\(preset.id), category=\(preset.categoryLabel)): succeeded=\(result.succeeded)/\(result.attempted); missing=\(result.missing); failed=\(result.failed.map { "\($0.name)→\($0.reason)" }); movedAside=\(result.movedAside)")
 
             // Never killall Finder.
@@ -627,6 +628,8 @@ final class PresetActionsController: NSObject {
     private func finishUndo(_ snap: UndoSnapshot) {
         do {
             let result = try IconArrangement.restore(positions: snap.positions)
+            // The icons are back as no layout has them.
+            DesktopWatcher.forgetActive(setupKey: snap.categoryKey)
             NSLog("DeskStop undo restore: \(result.succeeded)/\(result.attempted)")
             notify("Undid restore",
                    "Your icons are back as they were.")
@@ -685,6 +688,8 @@ final class PresetActionsController: NSObject {
             if let bundle = try? decoder.decode(ConfigBundle.self, from: data),
                bundle.version >= 1, !bundle.presets.isEmpty || !bundle.schedules.isEmpty {
                 let s = configService.merge(bundle)
+                // An imported layout may no longer match the desktop.
+                DesktopWatcher.desktopRewritten()
                 hotkeysChanged()
                 rebuildMenu()
                 Alerts.show(title: "Backup imported",

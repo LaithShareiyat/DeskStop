@@ -21,6 +21,7 @@ The problem affects desktops you arrange yourself. If yours uses one of macOS's 
 - **Layouts for each display setup.** DeskStop keeps separate layouts for each combination of displays, so your laptop-only desktop and your docked desktop stay separate.
 - **Choose what a layout restores.** Icon positions, where each display sits and which is main, resolution and refresh rate, and a list of apps to open. Each one is optional.
 - **Auto-restore.** Pick one layout per display setup, and DeskStop restores it when you switch to those displays.
+- **Keep layouts up to date.** When you move, add or delete icons, DeskStop can ask to update the layout you're using, or update it for you. Choose in Settings › General.
 - **Undo.** Undo Last Restore puts your icons back as they were.
 - **Keyboard shortcuts.** Give any layout its own shortcut, step through the layouts for your current displays, or hide your icons.
 - **Hide desktop icons.** Cover your icons with your wallpaper or a picture you choose, until you show them again.

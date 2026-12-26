@@ -108,7 +108,23 @@ enum IconArrangement {
 
     // MARK: - Restore
 
+    /// Restores a layout's icons and records it as the layout in use, so
+    /// later desktop changes are measured against it.
+    static func restore(_ preset: Preset) throws -> RestoreResult {
+        let result = try restore(positions: preset.positions)
+        if result.failed.isEmpty {
+            DesktopWatcher.layoutInUse(preset.id, setupKey: preset.categoryKey)
+        } else {
+            // Icons Finder wouldn't move are not the user's change: record the
+            // layout, but track it only once its icons are back in place.
+            ActiveLayouts.set(preset.id, forSetup: preset.categoryKey)
+        }
+        return result
+    }
+
     static func restore(positions: [IconPosition]) throws -> RestoreResult {
+        // Before the first move, so the watcher never mistakes this for the user.
+        DesktopWatcher.desktopRewritten()
         let written = try write(positions)
         // Only after a restore that moved something: an all-missing restore
         // has put nothing on top of anything.

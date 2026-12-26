@@ -94,6 +94,7 @@ final class PresetStore {
                             restoreDisplayArrangement: restoreDisplayArrangement,
                             restoreDisplayModes: restoreDisplayModes)
         try save(preset)
+        DesktopWatcher.layoutInUse(preset.id, setupKey: preset.categoryKey)
         return preset
     }
 
@@ -109,6 +110,8 @@ final class PresetStore {
             preset.displayArrangement = displayArrangement
         }
         try save(preset)
+        // Every save captures the live desktop, so it is the layout in use now.
+        DesktopWatcher.layoutInUse(id, setupKey: preset.categoryKey)
     }
 
     func updateApps(id: UUID, apps: [SavedApp]?) throws {

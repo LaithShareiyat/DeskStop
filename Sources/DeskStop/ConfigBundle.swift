@@ -24,6 +24,8 @@ struct ConfigBundle: Codable {
         var cyclePresetsHotkey: HotkeyChord?
         /// "system", "light" or "dark". Absent leaves the current choice alone.
         var appearanceMode: String?
+        /// "off", "ask" or "automatic". Absent leaves the current choice alone.
+        var desktopChangeMode: String?
         /// "wallpaper" or "picture", and the picture's path. A path missing on
         /// the Mac imported to falls back to the wallpaper, and Settings says so.
         var hiddenIconsCover: String?
@@ -49,6 +51,7 @@ struct ConfigBundleService {
         settings.hideDesktopHotkey = UserDefaults.standard.hideDesktopHotkey
         settings.cyclePresetsHotkey = UserDefaults.standard.cyclePresetsHotkey
         settings.appearanceMode = UserDefaults.standard.appearanceMode.rawValue
+        settings.desktopChangeMode = UserDefaults.standard.desktopChangeMode.rawValue
         let picture = UserDefaults.standard.hiddenIconsPicture
         settings.hiddenIconsCover = picture == nil ? "wallpaper" : "picture"
         settings.hiddenIconsPicture = picture?.path
@@ -98,6 +101,9 @@ struct ConfigBundleService {
         }
         for (key, name) in s.displaySetupNames ?? [:] { DisplaySetupNames.setName(name, forKey: key) }
         for (key, symbol) in s.displaySetupSymbols ?? [:] { DisplaySetupNames.setSymbol(symbol, forKey: key) }
+        if let v = s.desktopChangeMode.flatMap(DesktopChangeMode.init(rawValue:)) {
+            UserDefaults.standard.desktopChangeMode = v
+        }
         if let v = s.appearanceMode.flatMap(AppearanceMode.init(rawValue:)) {
             UserDefaults.standard.appearanceMode = v
             AppearanceMode.applyStored()

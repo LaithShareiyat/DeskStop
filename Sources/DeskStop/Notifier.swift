@@ -10,9 +10,18 @@ final class Notifier: NSObject {
 
     /// Invoked when the user taps Undo on a restore notification.
     var onUndo: (() -> Void)?
+    /// Invoked with the layout's id when the user taps Update on a
+    /// desktop-changed notification.
+    var onUpdateLayout: ((UUID) -> Void)?
 
     private static let restoreCategory = "restore"
     private static let undoAction = "undo"
+    private static let desktopChangedCategory = "desktopChanged"
+    private static let updateLayoutAction = "updateLayout"
+    /// One identifier for every desktop-changed prompt, so a newer one
+    /// replaces the last instead of stacking up.
+    private static let desktopChangedID = "desktop-changed"
+    private static let layoutIDKey = "layoutID"
 
     private override init() {
         super.init()
@@ -22,7 +31,12 @@ final class Notifier: NSObject {
         let category = UNNotificationCategory(identifier: Self.restoreCategory,
                                               actions: [undo], intentIdentifiers: [],
                                               options: [])
-        center.setNotificationCategories([category])
+        let update = UNNotificationAction(identifier: Self.updateLayoutAction, title: "Update",
+                                          options: [.foreground])
+        let changed = UNNotificationCategory(identifier: Self.desktopChangedCategory,
+                                             actions: [update], intentIdentifiers: [],
+                                             options: [])
+        center.setNotificationCategories([category, changed])
     }
 
     /// Whether macOS will actually put a banner on screen for us.
@@ -83,6 +97,29 @@ final class Notifier: NSObject {
             }
         }
     }
+
+    /// Asks whether to save the changed desktop into a layout. Not tied to
+    /// Show Notifications: this question is the feature, not a confirmation.
+    func askToUpdate(layoutID: UUID, title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.categoryIdentifier = Self.desktopChangedCategory
+        content.userInfo = [Self.layoutIDKey: layoutID.uuidString]
+        let request = UNNotificationRequest(identifier: Self.desktopChangedID,
+                                            content: content, trigger: nil)
+        center.add(request) { error in
+            if let error = error {
+                NSLog("DeskStop notification deliver error: \(error)")
+            }
+        }
+    }
+
+    /// Takes back the desktop-changed question, shown or not.
+    func withdrawUpdatePrompt() {
+        center.removeDeliveredNotifications(withIdentifiers: [Self.desktopChangedID])
+        center.removePendingNotificationRequests(withIdentifiers: [Self.desktopChangedID])
+    }
 }
 
 extension Notifier: UNUserNotificationCenterDelegate {
@@ -95,12 +132,20 @@ extension Notifier: UNUserNotificationCenterDelegate {
         completionHandler([.banner, .sound])
     }
 
-    /// Handle the Undo action tap.
+    /// Handle the Undo and Update action taps.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        if response.actionIdentifier == Self.undoAction {
+        switch response.actionIdentifier {
+        case Self.undoAction:
             DispatchQueue.main.async { [weak self] in self?.onUndo?() }
+        case Self.updateLayoutAction:
+            let info = response.notification.request.content.userInfo
+            if let id = (info[Self.layoutIDKey] as? String).flatMap(UUID.init(uuidString:)) {
+                DispatchQueue.main.async { [weak self] in self?.onUpdateLayout?(id) }
+            }
+        default:
+            break
         }
         completionHandler()
     }

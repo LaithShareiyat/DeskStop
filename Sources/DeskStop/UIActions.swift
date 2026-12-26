@@ -140,6 +140,7 @@ final class UIActions {
     // MARK: - Appearance, permissions, uninstall
 
     func setAppearance(_ mode: AppearanceMode) { inPlace { app?.setAppearance(mode) } }
+    func setDesktopChangeMode(_ mode: DesktopChangeMode) { inPlace { app?.setDesktopChangeMode(mode) } }
     func openDonations() { if let url = Donations.url { NSWorkspace.shared.open(url) } }
     /// nil goes back to the wallpaper.
     func setHiddenIconsPicture(_ url: URL?) { inPlace { app?.setHiddenIconsPicture(url) } }

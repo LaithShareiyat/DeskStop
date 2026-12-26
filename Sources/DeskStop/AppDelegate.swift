@@ -32,6 +32,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notifyUndoable: { [weak self] title, body in
             self?.notifySuccess(title: title, body: body, undoable: true)
         })
+    /// Keeps the layout in use up to date with the desktop, or asks to.
+    private lazy var desktopWatcher = DesktopWatcher(
+        presetStore: presetStore,
+        defaults: defaults,
+        displayMonitor: displayMonitor,
+        notify: { [weak self] title, body in
+            self?.notifySuccess(title: title, body: body)
+        },
+        rebuildMenu: { [weak self] in self?.rebuildMenu() })
     private lazy var scheduler = Scheduler(
         store: scheduleStore,
         fire: { [weak self] schedule in
@@ -136,6 +145,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             screenShareMonitor.start()
         }
         Notifier.shared.onUndo = { [weak self] in self?.presetActions.undoLastRestore() }
+        Notifier.shared.onUpdateLayout = { [weak self] id in self?.desktopWatcher.updateFromPrompt(id) }
+        desktopWatcher.start()
         // Ask every launch: the system prompts once, and the only other request
         // lives in onboarding, which never reruns.
         Notifier.shared.requestAuthorization()
@@ -246,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         do {
-            let result = try IconArrangement.restore(positions: preset.positions)
+            let result = try IconArrangement.restore(preset)
             if plan.launchesApps {
                 RunningApps.launch(preset.apps ?? [])
             }
@@ -546,6 +557,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func setAppearance(_ mode: AppearanceMode) {
         UserDefaults.standard.appearanceMode = mode
         AppearanceMode.applyStored()
+        rebuildMenu()
+    }
+
+    func setDesktopChangeMode(_ mode: DesktopChangeMode) {
+        UserDefaults.standard.desktopChangeMode = mode
+        desktopWatcher.modeChanged()
         rebuildMenu()
     }
 

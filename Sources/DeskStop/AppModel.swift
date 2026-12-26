@@ -94,6 +94,7 @@ struct PanelSnapshot: Equatable {
     /// "1.2.0", or "development build" when run without a bundle.
     var appVersion = ""
     var appearanceMode: AppearanceMode = .system
+    var desktopChangeMode: DesktopChangeMode = .ask
     /// The picture hidden icons sit behind; nil for the wallpaper.
     var hiddenIconsPicture: URL?
     /// Chosen, but since moved or deleted, so the wallpaper is used.
@@ -207,6 +208,7 @@ struct PanelSnapshotSource {
         s.hideShortcut = userDefaults.hideDesktopHotkey.map(HotkeyFormatter.display)
         s.cycleShortcut = userDefaults.cyclePresetsHotkey.map(HotkeyFormatter.display)
         s.appearanceMode = userDefaults.appearanceMode
+        s.desktopChangeMode = userDefaults.desktopChangeMode
         s.hiddenIconsPicture = userDefaults.hiddenIconsPicture
         s.hiddenIconsPictureMissing = s.hiddenIconsPicture != nil && userDefaults.hiddenIconsPictureInUse == nil
         s.displaySetups = displaySetups(current: config)

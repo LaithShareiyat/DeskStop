@@ -83,7 +83,7 @@ struct ScheduledRestoreRunner {
             return
         }
         do {
-            let result = try IconArrangement.restore(positions: preset.positions)
+            let result = try IconArrangement.restore(preset)
             if plan.launchesApps {
                 RunningApps.launch(preset.apps ?? [])
             }
