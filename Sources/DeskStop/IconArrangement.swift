@@ -236,7 +236,8 @@ enum IconArrangement {
             let others = spots.filter { !restoredNames.contains($0.name) }
             guard !restored.isEmpty, !others.isEmpty else { return [] }
 
-            let pitch = GridPitch.measured(from: spots, fallback: FinderSettings.readIconLayout().pitch)
+            let finder = FinderSettings.readIconLayout()
+            let pitch = GridPitch.measured(from: spots, fallback: finder.pitch, floor: finder.iconSize)
             guard let area = mainDisplayArea(pitch: pitch) else { return [] }
             let moves = CollisionResolver.relocations(restored: restored, others: others,
                                                       pitch: pitch, area: area)

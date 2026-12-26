@@ -116,24 +116,44 @@ final class CollisionResolverTests: XCTestCase {
     func testMeasuresTheGridTheIconsSitOn() {
         let icons = [spot("A", 1000, 69), spot("B", 1000, 175), spot("C", 1000, 281),
                      spot("D", 912, 69), spot("E", 824, 69), spot("F", 912, 175)]
-        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess), GridPitch(width: 88, height: 106))
+        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess, floor: 64), GridPitch(width: 88, height: 106))
     }
 
     func testFallsBackWhenNoGapRecurs() {
         let icons = [spot("A", 1000, 69), spot("B", 1000, 175), spot("C", 912, 69)]
-        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess), guess)
-        XCTAssertEqual(GridPitch.measured(from: [], fallback: guess), guess)
+        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess, floor: 64), guess)
+        XCTAssertEqual(GridPitch.measured(from: [], fallback: guess, floor: 64), guess)
     }
 
     func testSmallestRecurringGapWins() {
         // Gaps of one slot and of two slots, in one column.
         let icons = [0, 106, 212, 424, 636].map { spot("y\($0)", 1000, Double($0)) }
-        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess).height, 106)
+        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess, floor: 64).height, 106)
     }
 
     func testStackedIconsAreNotAGrid() {
         // A pile after an undock: icons a few points apart are not the spacing.
         let pile = (0..<5).map { spot("p\($0)", 1000 + Double($0) * 4, 69) }
-        XCTAssertEqual(GridPitch.measured(from: pile, fallback: guess), guess)
+        XCTAssertEqual(GridPitch.measured(from: pile, fallback: guess, floor: 64), guess)
+    }
+
+    func testSparseColumnStillMeasuresOneSlot() {
+        // One gap of one slot, two of two slots: the grid is still one slot.
+        let icons = [82, 188, 400, 612].map { spot("y\($0)", 1464, Double($0)) }
+        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess, floor: 64).height, 106)
+    }
+
+    func testHalfSlotGapIsNotTheGrid() {
+        // Two icons placed by hand half a slot apart don't make a finer grid.
+        let icons = [0, 53, 159, 265].map { spot("y\($0)", 1000, Double($0)) }
+        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess, floor: 64).height, 106)
+    }
+
+    func testRowsShorterThanTheFallbackAreMeasured() {
+        // 32 pt icons with labels on the right: rows 40 apart, far under the
+        // fallback's height, which assumes labels below the icons.
+        let icons = [0, 40, 80, 120].map { spot("y\($0)", 1000, Double($0)) }
+        let fallback = GridPitch(width: 48, height: 66)
+        XCTAssertEqual(GridPitch.measured(from: icons, fallback: fallback, floor: 32).height, 40)
     }
 }

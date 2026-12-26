@@ -26,31 +26,37 @@ public struct GridPitch: Equatable {
 
 extension GridPitch {
     /// The spacing of the grid this desktop's icons sit on, which follows the
-    /// user's icon size, label size and Grid spacing: the smallest gap that
-    /// recurs between neighbours in a row (width) and in a column (height).
+    /// user's icon size, label size and Grid spacing: the smallest gap between
+    /// neighbours that two or more gaps are whole multiples of, in a row
+    /// (width) and in a column (height).
     /// Each falls back to `fallback` when the icons show no such gap, as on a
-    /// desktop with only a few icons.
-    public static func measured(from spots: [IconSpot], fallback: GridPitch) -> GridPitch {
-        GridPitch(width: recurringGap(spots, along: \.x, across: \.y, near: fallback.width) ?? fallback.width,
-                  height: recurringGap(spots, along: \.y, across: \.x, near: fallback.height) ?? fallback.height)
+    /// desktop with only a few icons. `floor` is the icon size: no grid is
+    /// tighter, so closer icons are stacked or placed by hand.
+    public static func measured(from spots: [IconSpot], fallback: GridPitch, floor: Double) -> GridPitch {
+        GridPitch(width: recurringGap(spots, along: \.x, across: \.y, floor: floor, near: fallback.width) ?? fallback.width,
+                  height: recurringGap(spots, along: \.y, across: \.x, floor: floor, near: fallback.height) ?? fallback.height)
     }
 
-    /// Gaps between neighbours on the same line, seen at least twice. Gaps
-    /// under half of `guess` are icons stacked on each other, not a grid,
-    /// and gaps over three times it are space between groups.
+    /// Gaps between neighbours on the same line. A gap of two empty slots
+    /// still supports the one-slot spacing, so a sparse desktop isn't
+    /// measured at double. Gaps under `floor` aren't a grid, and gaps over
+    /// three times `guess` are space between groups.
     private static func recurringGap(_ spots: [IconSpot],
                                      along: KeyPath<IconSpot, Double>,
                                      across: KeyPath<IconSpot, Double>,
+                                     floor: Double,
                                      near guess: Double) -> Double? {
-        var counts: [Double: Int] = [:]
+        var gaps: [Double] = []
         for line in Dictionary(grouping: spots, by: { $0[keyPath: across].rounded() }).values {
             let values = line.map { $0[keyPath: along] }.sorted()
             for (a, b) in zip(values, values.dropFirst()) {
                 let gap = (b - a).rounded()
-                if gap >= guess / 2, gap <= guess * 3 { counts[gap, default: 0] += 1 }
+                if gap >= floor, gap <= guess * 3 { gaps.append(gap) }
             }
         }
-        return counts.filter { $0.value >= 2 }.keys.min()
+        return Set(gaps).sorted().first { slot in
+            gaps.filter { abs($0 - ($0 / slot).rounded() * slot) <= 2 }.count >= 2
+        }
     }
 }
 
