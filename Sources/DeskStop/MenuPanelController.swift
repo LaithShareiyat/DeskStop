@@ -19,6 +19,8 @@ final class MenuPanelController: NSObject, NSPopoverDelegate {
     /// opened, which the popover hangs from. Over a full-screen app the menu bar
     /// slides away, and a popover attached to the status item slid with it.
     private var anchorWindow: NSPanel?
+    /// Every screen's frame when the panel opened.
+    private var shownScreenFrames: [CGRect] = []
 
     init(model: AppModel, actions: UIActions) {
         self.model = model
@@ -33,6 +35,9 @@ final class MenuPanelController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
     var isShown: Bool { popover.isShown }
@@ -47,6 +52,7 @@ final class MenuPanelController: NSObject, NSPopoverDelegate {
 
     func show(from button: NSStatusBarButton) {
         model.panelScreenHeight = button.window?.screen?.visibleFrame.height
+        shownScreenFrames = NSScreen.screens.map(\.frame)
         model.refresh()
         PermissionCenter.shared.refresh()
         popover.appearance = AppearanceMode.panelAppearance
@@ -84,6 +90,15 @@ final class MenuPanelController: NSObject, NSPopoverDelegate {
     func close() {
         guard popover.isShown else { return }
         popover.performClose(nil)
+    }
+
+    /// Plugging in or unplugging a display, or changing a resolution, can
+    /// move the menu bar, but the panel stays pinned where the icon was: in
+    /// the middle of a new main display, say. Close it, as macOS closes an
+    /// open menu. A Dock change alone moves no screen, so it stays open.
+    @objc private func screensChanged() {
+        guard popover.isShown, NSScreen.screens.map(\.frame) != shownScreenFrames else { return }
+        close()
     }
 
     /// Stamped when closing starts, not when the animation ends: the
