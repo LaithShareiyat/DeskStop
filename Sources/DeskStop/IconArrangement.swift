@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import IconLayoutCore
 
 struct IconPosition: Codable {
@@ -20,8 +20,8 @@ struct RestoreResult {
     let missing: [String]
     /// Items that exist but Finder would not put where they were saved.
     let failed: [(name: String, reason: String)]
-    /// Icons not in the configuration that a restored icon landed on, and
-    /// that were moved to a free spot nearby.
+    /// Icons not in the configuration that a restored icon or another such
+    /// icon sat on, and that were moved to the first free slot.
     let movedAside: [String]
     let settings: FinderDesktopSettings
 
@@ -224,8 +224,10 @@ enum IconArrangement {
     // MARK: - Overlaps
 
     /// Moves icons that are not in the configuration out from under the
-    /// restored ones. Best effort: a failure here is logged and the restore
-    /// still counts, since every saved icon is already in place.
+    /// restored ones, and apart where they're stacked on each other, lining
+    /// them up the way Finder places new files. Best effort: a failure here
+    /// is logged and the restore still counts, since every saved icon is
+    /// already in place.
     /// Undo covers this too: every restore stashes the whole desktop first.
     private static func clearOverlaps(restoredNames: Set<String>) -> [String] {
         do {
@@ -234,8 +236,8 @@ enum IconArrangement {
             let others = spots.filter { !restoredNames.contains($0.name) }
             guard !restored.isEmpty, !others.isEmpty else { return [] }
 
-            let pitch = FinderSettings.readIconLayout().pitch
-            let area = desktopArea(containing: spots, pitch: pitch)
+            let pitch = GridPitch.measured(from: spots, fallback: FinderSettings.readIconLayout().pitch)
+            guard let area = mainDisplayArea(pitch: pitch) else { return [] }
             let moves = CollisionResolver.relocations(restored: restored, others: others,
                                                       pitch: pitch, area: area)
             guard !moves.isEmpty else { return [] }
@@ -254,36 +256,17 @@ enum IconArrangement {
         }
     }
 
-    /// Where a moved icon may go: the desktop window's bounds, kept half a
-    /// slot in from the edges, plus wherever icons already are (so an
-    /// unusual coordinate space never shrinks the area to nothing).
-    private static func desktopArea(containing spots: [IconSpot], pitch: GridPitch) -> DesktopArea {
-        var minX = spots.map(\.x).min() ?? 0
-        var minY = spots.map(\.y).min() ?? 0
-        var maxX = spots.map(\.x).max() ?? 0
-        var maxY = spots.map(\.y).max() ?? 0
-        if let bounds = desktopBounds() {
-            minX = min(minX, bounds.minX + pitch.width / 2)
-            minY = min(minY, bounds.minY + pitch.height / 2)
-            maxX = max(maxX, bounds.maxX - pitch.width / 2)
-            maxY = max(maxY, bounds.maxY - pitch.height / 2)
-        }
-        return DesktopArea(minX: minX, minY: minY, maxX: maxX, maxY: maxY)
-    }
-
-    /// Finder's `bounds of window of desktop`, or nil if it can't be read.
-    private static func desktopBounds() -> DesktopArea? {
-        let script = """
-        set fs to character id 31
-        tell application "Finder"
-            set b to bounds of window of desktop
-        end tell
-        return ((item 1 of b) as text) & fs & ((item 2 of b) as text) & fs & ((item 3 of b) as text) & fs & ((item 4 of b) as text)
-        """
-        guard let raw = try? runAppleScript(script) else { return nil }
-        let values = raw.split(separator: fieldSep).compactMap { Double($0) }
-        guard values.count == 4, values[2] > values[0], values[3] > values[1] else { return nil }
-        return DesktopArea(minX: values[0], minY: values[1], maxX: values[2], maxY: values[3])
+    /// Where a moved icon may go: the main display below the menu bar and
+    /// clear of the Dock, half a slot in from the edges, where Finder puts
+    /// new files. Finder's desktop coordinates start at the main display's
+    /// top-left, with y growing down.
+    private static func mainDisplayArea(pitch: GridPitch) -> DesktopArea? {
+        guard let main = NSScreen.screens.first else { return nil }
+        let visible = main.visibleFrame
+        return DesktopArea(minX: visible.minX + pitch.width / 2,
+                           minY: main.frame.maxY - visible.maxY + pitch.height / 2,
+                           maxX: visible.maxX - pitch.width / 2,
+                           maxY: main.frame.maxY - visible.minY - pitch.height / 2)
     }
 
     // MARK: - Drift detection

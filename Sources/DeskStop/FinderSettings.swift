@@ -18,13 +18,17 @@ struct FinderIconLayout {
     let iconSize: Double
     let textSize: Double
 
-    /// One icon slot: the icon, up to two lines of label, and a margin.
+    /// One icon slot: the icon, up to two lines of label, and a margin. Only
+    /// a fallback: a restore measures the grid from the icons on the desktop
+    /// (`GridPitch.measured`), which also follows Grid spacing.
     ///
     /// Deliberately on the small side of Finder's grid: a larger slot would flag
     /// icons sitting neatly side by side. Too small only leaves a moved icon a
-    /// little close to its neighbour, which Snap to Grid tidies.
+    /// little close to its neighbour, which Snap to Grid tidies. Matches
+    /// Finder's tightest grid (Grid spacing at its minimum), measured at
+    /// 88 × 106 for 72 pt icons and 12 pt labels.
     var pitch: GridPitch {
-        GridPitch(width: iconSize + 20, height: iconSize + textSize * 2 + 20)
+        GridPitch(width: iconSize + 16, height: iconSize + textSize * 2 + 10)
     }
 }
 

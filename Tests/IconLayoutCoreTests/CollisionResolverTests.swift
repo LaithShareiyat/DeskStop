@@ -22,64 +22,47 @@ final class CollisionResolverTests: XCTestCase {
         XCTAssertTrue(CollisionResolver.overlaps(spot("A", 500, 500), spot("B", 560, 530), pitch: pitch))
     }
 
-    func testOverlappingIconMovesToAnAdjacentFreeSlot() {
+    func testOverlappingIconMovesToTheTopRightSlot() {
+        // Where Finder puts a new file: the area's top-right corner.
         let moves = CollisionResolver.relocations(
             restored: [spot("A", 500, 500)],
             others: [spot("New", 500, 500)],
             pitch: pitch, area: area)
-        XCTAssertEqual(moves.count, 1)
-        let moved = moves[0]
-        XCTAssertEqual(moved.name, "New")
-        XCTAssertFalse(CollisionResolver.overlaps(moved, spot("A", 500, 500), pitch: pitch))
-        // One slot away, on a side rather than a corner.
-        XCTAssertEqual(abs(moved.x - 500) + abs(moved.y - 500), 100)
+        XCTAssertEqual(moves, [spot("New", 1000, 0)])
     }
 
-    func testTiesBreakDeterministically() {
-        // All four sides are free and equally near. Ties break on x, then y,
-        // so the left slot wins.
+    func testSkipsOccupiedSlotsDownTheColumn() {
         let moves = CollisionResolver.relocations(
-            restored: [spot("A", 500, 500)],
-            others: [spot("New", 500, 500)],
+            restored: [spot("A", 1000, 0), spot("B", 1000, 100)],
+            others: [spot("New", 1000, 0)],
             pitch: pitch, area: area)
-        XCTAssertEqual(moves, [spot("New", 400, 500)])
+        XCTAssertEqual(moves, [spot("New", 1000, 200)])
     }
 
-    func testSkipsOccupiedSlots() {
-        let restored = [spot("A", 500, 500), spot("B", 400, 500), spot("C", 600, 500), spot("D", 500, 400)]
+    func testFullColumnMovesOneColumnLeft() {
+        let short = DesktopArea(minX: 0, minY: 0, maxX: 1000, maxY: 200)
+        let column = [spot("A", 1000, 0), spot("B", 1000, 100), spot("C", 1000, 200)]
         let moves = CollisionResolver.relocations(
-            restored: restored,
-            others: [spot("New", 500, 500)],
-            pitch: pitch, area: area)
-        XCTAssertEqual(moves, [spot("New", 500, 600)])
+            restored: column,
+            others: [spot("New", 1000, 100)],
+            pitch: pitch, area: short)
+        XCTAssertEqual(moves, [spot("New", 900, 0)])
     }
 
     func testIconsThatStayPutAlsoBlockSlots() {
         let moves = CollisionResolver.relocations(
             restored: [spot("A", 500, 500)],
-            others: [spot("New", 500, 500), spot("Old", 400, 500)],
+            others: [spot("New", 500, 500), spot("Old", 1000, 0)],
             pitch: pitch, area: area)
-        XCTAssertEqual(moves, [spot("New", 500, 400)])
+        XCTAssertEqual(moves, [spot("New", 1000, 100)])
     }
 
-    func testTwoCollidingIconsGetDifferentSlots() {
+    func testCollidingIconsLineUpInNameOrder() {
         let moves = CollisionResolver.relocations(
             restored: [spot("A", 500, 500)],
-            others: [spot("New1", 500, 500), spot("New2", 510, 505)],
+            others: [spot("New2", 510, 505), spot("New1", 500, 500)],
             pitch: pitch, area: area)
-        XCTAssertEqual(moves.count, 2)
-        XCTAssertFalse(CollisionResolver.overlaps(moves[0], moves[1], pitch: pitch))
-    }
-
-    func testStaysInsideTheArea() {
-        // Restored icon in the top-left corner: left and up are off the desktop.
-        let moves = CollisionResolver.relocations(
-            restored: [spot("A", 0, 0)],
-            others: [spot("New", 0, 0)],
-            pitch: pitch, area: area)
-        XCTAssertEqual(moves.count, 1)
-        XCTAssertGreaterThanOrEqual(moves[0].x, 0)
-        XCTAssertGreaterThanOrEqual(moves[0].y, 0)
+        XCTAssertEqual(moves, [spot("New1", 1000, 0), spot("New2", 1000, 100)])
     }
 
     func testFullDesktopLeavesTheIconWhereItIs() {
@@ -91,11 +74,66 @@ final class CollisionResolverTests: XCTestCase {
         XCTAssertEqual(moves, [])
     }
 
-    func testOverlapsBetweenUnrestoredIconsAreLeftAlone() {
+    func testSlotsLineUpWithTheGridTheIconsSitOn() {
+        // Finder's grid here starts 40 in from the right and 30 down, not at
+        // the area's corner: the moved icon joins that column and its rows.
+        let restored = [spot("A", 960, 30), spot("B", 960, 130), spot("C", 860, 30)]
+        let moves = CollisionResolver.relocations(
+            restored: restored,
+            others: [spot("New", 960, 30)],
+            pitch: pitch, area: area)
+        XCTAssertEqual(moves, [spot("New", 960, 230)])
+    }
+
+    func testJoinsTheColumnOnARealLaptopDesktop() {
+        // A 1512 × 982 display: menu bar 38, Dock 70, Finder's grid 88 × 106
+        // with its first slot at (1464, 82), above the half-slot inset.
+        let laptop = DesktopArea(minX: 44, minY: 91, maxX: 1468, maxY: 859)
+        let grid = GridPitch(width: 88, height: 106)
+        let restored = [1464.0, 1376].flatMap { x in
+            stride(from: 82.0, through: 718, by: 106).map { spot("\(x),\($0)", x, $0) }
+        }
+        let moves = CollisionResolver.relocations(
+            restored: restored,
+            others: [spot("untitled folder", 1464, 82), spot("untitled folder 2", 1464, 82)],
+            pitch: grid, area: laptop)
+        XCTAssertEqual(moves, [spot("untitled folder", 1464, 824), spot("untitled folder 2", 1376, 824)])
+    }
+
+    func testUnsavedIconsOnTopOfEachOtherAreSeparated() {
+        // One of the pair stays; the other goes to the first free slot.
         let moves = CollisionResolver.relocations(
             restored: [spot("A", 100, 100)],
             others: [spot("X", 500, 500), spot("Y", 500, 500)],
             pitch: pitch, area: area)
-        XCTAssertEqual(moves, [])
+        XCTAssertEqual(moves, [spot("Y", 1000, 0)])
+    }
+
+    // MARK: - Measured grid
+
+    private let guess = GridPitch(width: 80, height: 100)
+
+    func testMeasuresTheGridTheIconsSitOn() {
+        let icons = [spot("A", 1000, 69), spot("B", 1000, 175), spot("C", 1000, 281),
+                     spot("D", 912, 69), spot("E", 824, 69), spot("F", 912, 175)]
+        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess), GridPitch(width: 88, height: 106))
+    }
+
+    func testFallsBackWhenNoGapRecurs() {
+        let icons = [spot("A", 1000, 69), spot("B", 1000, 175), spot("C", 912, 69)]
+        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess), guess)
+        XCTAssertEqual(GridPitch.measured(from: [], fallback: guess), guess)
+    }
+
+    func testSmallestRecurringGapWins() {
+        // Gaps of one slot and of two slots, in one column.
+        let icons = [0, 106, 212, 424, 636].map { spot("y\($0)", 1000, Double($0)) }
+        XCTAssertEqual(GridPitch.measured(from: icons, fallback: guess).height, 106)
+    }
+
+    func testStackedIconsAreNotAGrid() {
+        // A pile after an undock: icons a few points apart are not the spacing.
+        let pile = (0..<5).map { spot("p\($0)", 1000 + Double($0) * 4, 69) }
+        XCTAssertEqual(GridPitch.measured(from: pile, fallback: guess), guess)
     }
 }

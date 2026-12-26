@@ -24,6 +24,36 @@ public struct GridPitch: Equatable {
     }
 }
 
+extension GridPitch {
+    /// The spacing of the grid this desktop's icons sit on, which follows the
+    /// user's icon size, label size and Grid spacing: the smallest gap that
+    /// recurs between neighbours in a row (width) and in a column (height).
+    /// Each falls back to `fallback` when the icons show no such gap, as on a
+    /// desktop with only a few icons.
+    public static func measured(from spots: [IconSpot], fallback: GridPitch) -> GridPitch {
+        GridPitch(width: recurringGap(spots, along: \.x, across: \.y, near: fallback.width) ?? fallback.width,
+                  height: recurringGap(spots, along: \.y, across: \.x, near: fallback.height) ?? fallback.height)
+    }
+
+    /// Gaps between neighbours on the same line, seen at least twice. Gaps
+    /// under half of `guess` are icons stacked on each other, not a grid,
+    /// and gaps over three times it are space between groups.
+    private static func recurringGap(_ spots: [IconSpot],
+                                     along: KeyPath<IconSpot, Double>,
+                                     across: KeyPath<IconSpot, Double>,
+                                     near guess: Double) -> Double? {
+        var counts: [Double: Int] = [:]
+        for line in Dictionary(grouping: spots, by: { $0[keyPath: across].rounded() }).values {
+            let values = line.map { $0[keyPath: along] }.sorted()
+            for (a, b) in zip(values, values.dropFirst()) {
+                let gap = (b - a).rounded()
+                if gap >= guess / 2, gap <= guess * 3 { counts[gap, default: 0] += 1 }
+            }
+        }
+        return counts.filter { $0.value >= 2 }.keys.min()
+    }
+}
+
 /// A rectangle in Finder desktop coordinates, y growing downwards.
 public struct DesktopArea: Equatable {
     public let minX: Double
@@ -37,60 +67,70 @@ public struct DesktopArea: Equatable {
         self.maxX = maxX
         self.maxY = maxY
     }
-
-    func contains(_ x: Double, _ y: Double) -> Bool {
-        x >= minX && x <= maxX && y >= minY && y <= maxY
-    }
 }
 
-/// Decides where to move icons that a restore left sitting underneath a
-/// restored icon.
+/// Decides where to move icons that a restore left on top of another icon.
 ///
 /// A restore only moves the icons saved in the configuration. Anything added
 /// to the desktop since keeps its place, and if a restored icon lands on that
-/// place the two are drawn on top of each other. This finds those icons and a
-/// free slot for each, nearest first. Restored icons are never moved: the
-/// configuration is what the user asked for.
+/// place the two are drawn on top of each other. This finds those icons, and
+/// any stacked on each other, and lines them up in the free slots the way
+/// Finder places new files. Restored icons are never moved: the configuration
+/// is what the user asked for.
 public enum CollisionResolver {
     /// Two icons overlap when they are less than one slot apart on both axes.
     public static func overlaps(_ a: IconSpot, _ b: IconSpot, pitch: GridPitch) -> Bool {
         abs(a.x - b.x) < pitch.width && abs(a.y - b.y) < pitch.height
     }
 
-    /// New positions for the icons in `others` that overlap one in `restored`.
+    /// New positions for the icons in `others` that overlap a restored icon
+    /// or another icon in `others`. Of two stacked in `others`, the first by
+    /// name stays.
     ///
     /// - Parameters:
     ///   - restored: where the configuration's icons ended up.
     ///   - others: every other icon on the desktop, where it is now.
-    ///   - area: where a moved icon may be put. Candidates outside it are
-    ///     skipped, so nothing is pushed off screen.
-    /// - Returns: one entry per icon to move. An overlapping icon with no free
-    ///   slot inside `area` is left where it is and omitted.
+    ///   - area: the slot centres a moved icon may take, filled from the
+    ///     top-right corner down each column, then the next column left, on
+    ///     the grid the icons in it already sit on (up to half a slot outside
+    ///     it, for the first row and column).
+    /// - Returns: one entry per icon to move, in name order. An overlapping
+    ///   icon with no free slot inside `area` is left where it is and omitted.
     public static func relocations(restored: [IconSpot],
                                    others: [IconSpot],
                                    pitch: GridPitch,
                                    area: DesktopArea) -> [IconSpot] {
         guard pitch.width > 0, pitch.height > 0 else { return [] }
 
-        let colliding = others.filter { other in
-            restored.contains { overlaps($0, other, pitch: pitch) }
-        }
-        guard !colliding.isEmpty else { return [] }
-
-        let collidingNames = Set(colliding.map(\.name))
         // Slots already spoken for: every restored icon, every icon that is
         // staying put, and each new home as it is handed out.
-        var occupied = restored + others.filter { !collidingNames.contains($0.name) }
+        var occupied = restored
+        var inTheWay: [IconSpot] = []
+        // Sorted so the same desktop always resolves the same way.
+        for icon in others.sorted(by: { $0.name < $1.name }) {
+            if occupied.contains(where: { overlaps($0, icon, pitch: pitch) }) {
+                inTheWay.append(icon)
+            } else {
+                occupied.append(icon)
+            }
+        }
 
-        // Widest search that can still land inside `area`.
-        let maxRing = Int(max((area.maxX - area.minX) / pitch.width,
-                              (area.maxY - area.minY) / pitch.height).rounded(.up)) + 1
+        // Start at the grid line nearest the area's top-right corner, on the
+        // grid the icons already in the area sit on, so a moved icon shares
+        // their rows and columns. Finder's margins aren't half a slot.
+        let inArea = (restored + others).filter {
+            $0.x >= area.minX - pitch.width / 2 && $0.x <= area.maxX + pitch.width / 2
+                && $0.y >= area.minY - pitch.height / 2 && $0.y <= area.maxY + pitch.height / 2
+        }
+        let startX = commonOffset(inArea.map(\.x), pitch: pitch.width)
+            .map { $0 + ((area.maxX - $0) / pitch.width).rounded() * pitch.width } ?? area.maxX
+        let startY = commonOffset(inArea.map(\.y), pitch: pitch.height)
+            .map { $0 + ((area.minY - $0) / pitch.height).rounded() * pitch.height } ?? area.minY
 
         var moves: [IconSpot] = []
-        // Sorted so the same desktop always resolves the same way.
-        for icon in colliding.sorted(by: { $0.name < $1.name }) {
-            guard let slot = nearestFreeSlot(around: icon, occupied: occupied,
-                                             pitch: pitch, area: area, maxRing: maxRing)
+        for icon in inTheWay {
+            guard let slot = firstFreeSlot(for: icon.name, from: startX, startY, occupied: occupied,
+                                           pitch: pitch, area: area)
             else { continue }
             moves.append(slot)
             occupied.append(slot)
@@ -98,33 +138,31 @@ public enum CollisionResolver {
         return moves
     }
 
-    /// Searches outward from `icon` one ring of slots at a time, keeping the
-    /// icon on its own grid alignment, and returns the closest free slot.
-    private static func nearestFreeSlot(around icon: IconSpot,
-                                        occupied: [IconSpot],
-                                        pitch: GridPitch,
-                                        area: DesktopArea,
-                                        maxRing: Int) -> IconSpot? {
-        guard maxRing >= 1 else { return nil }
-        for ring in 1...maxRing {
-            var candidates: [(distance: Double, spot: IconSpot)] = []
-            for dy in -ring...ring {
-                for dx in -ring...ring where max(abs(dx), abs(dy)) == ring {
-                    let x = icon.x + Double(dx) * pitch.width
-                    let y = icon.y + Double(dy) * pitch.height
-                    guard area.contains(x, y) else { continue }
-                    let spot = IconSpot(name: icon.name, x: x, y: y)
-                    guard !occupied.contains(where: { overlaps($0, spot, pitch: pitch) }) else { continue }
-                    let distance = (Double(dx) * pitch.width) * (Double(dx) * pitch.width)
-                        + (Double(dy) * pitch.height) * (Double(dy) * pitch.height)
-                    candidates.append((distance, spot))
+    /// Where on its grid most of these values sit: the remainder after
+    /// dividing by `pitch` that occurs most often. Nil when there are none.
+    private static func commonOffset(_ values: [Double], pitch: Double) -> Double? {
+        let offsets = values.map { v -> Double in
+            let r = (v - (v / pitch).rounded(.down) * pitch).rounded()
+            return r >= pitch ? 0 : r
+        }
+        let counts = Dictionary(offsets.map { ($0, 1) }, uniquingKeysWith: +)
+        // Ties go to the smaller offset, so the result is stable.
+        return counts.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key
+    }
+
+    /// Finder's order for a new file: from the top-right corner down each
+    /// column, then the next column to the left.
+    private static func firstFreeSlot(for name: String,
+                                      from startX: Double, _ startY: Double,
+                                      occupied: [IconSpot],
+                                      pitch: GridPitch,
+                                      area: DesktopArea) -> IconSpot? {
+        for x in stride(from: startX, through: area.minX, by: -pitch.width) {
+            for y in stride(from: startY, through: area.maxY, by: pitch.height) {
+                let spot = IconSpot(name: name, x: x, y: y)
+                if !occupied.contains(where: { overlaps($0, spot, pitch: pitch) }) {
+                    return spot
                 }
-            }
-            // Nearest first; ties broken by position so the result is stable.
-            if let best = candidates.min(by: {
-                ($0.distance, $0.spot.x, $0.spot.y) < ($1.distance, $1.spot.x, $1.spot.y)
-            }) {
-                return best.spot
             }
         }
         return nil
