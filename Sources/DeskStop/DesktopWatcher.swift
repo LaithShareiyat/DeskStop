@@ -79,6 +79,9 @@ final class DesktopWatcher {
     static let quietAfterScreenChange: TimeInterval = 15
     /// After launch, often login, while Finder and iCloud Desktop load.
     static let quietAfterLaunch: TimeInterval = 60
+    /// The last desktop seen while tracking, kept across a relaunch so a change
+    /// left unanswered is still followed after a restart.
+    private static let memoryKey = "desktopLastSeen"
 
     private let presetStore: PresetStore
     private let defaults: DefaultPresetStore
@@ -152,6 +155,7 @@ final class DesktopWatcher {
         // changed since; and at login Finder or iCloud may still be loading.
         Notifier.shared.withdrawUpdatePrompt()
         quietUntil = Date().addingTimeInterval(Self.quietAfterLaunch)
+        loadMemory()
 
         // Runs whatever the mode: an Off check returns before touching Finder.
         // Default mode, so it never fires while a menu is being tracked.
@@ -166,8 +170,14 @@ final class DesktopWatcher {
         timer = t
     }
 
+    /// Keeps tracking: nothing has moved the icons. The next check judges the
+    /// desktop under the new mode, so a change already asked about is saved
+    /// when switching to automatic.
     func modeChanged() {
-        stopTracking()
+        followUp?.cancel()
+        followUp = nil
+        sync.reconsider()
+        Notifier.shared.withdrawUpdatePrompt()
     }
 
     /// The Update button on a desktop-changed notification.
@@ -211,13 +221,20 @@ final class DesktopWatcher {
 
     // MARK: - Events
 
+    /// A question about the layout's old positions no longer holds.
     @objc private func layoutWasUsed() {
         sync.forget()
+        sync.reconsider()
+        Notifier.shared.withdrawUpdatePrompt()
         schedule(after: Self.rebaseDelay, rebase: true)
     }
 
     @objc private func desktopWasRewritten() {
-        stopTracking()
+        followUp?.cancel()
+        followUp = nil
+        sync.reset()
+        saveMemory()
+        Notifier.shared.withdrawUpdatePrompt()
     }
 
     @objc private func screensChanged() {
@@ -225,12 +242,14 @@ final class DesktopWatcher {
         quietUntil = Date().addingTimeInterval(Self.quietAfterScreenChange)
     }
 
-    /// Until the desktop matches the layout again. A question already asked
-    /// goes too: the desktop it was about may be re-laid out by now.
+    /// Until the desktop matches the layout again, or is back as last seen. A
+    /// question already asked goes too, since the desktop it was about may be
+    /// re-laid out by now; it's asked again if the change is still there.
     private func stopTracking() {
         followUp?.cancel()
         followUp = nil
         sync.forget()
+        sync.reconsider()
         Notifier.shared.withdrawUpdatePrompt()
     }
 
@@ -323,6 +342,31 @@ final class DesktopWatcher {
         case .withdrawAsk:
             Notifier.shared.withdrawUpdatePrompt()
         }
+        saveMemory()
+    }
+
+    private func saveMemory() {
+        guard let memory = sync.memory,
+              let icons = try? JSONEncoder().encode(memory.desktop.map(Self.position))
+        else {
+            UserDefaults.standard.removeObject(forKey: Self.memoryKey)
+            return
+        }
+        let value: [String: Any] = ["setup": memory.key.setup, "layout": memory.key.layout, "icons": icons]
+        // Only when it changed: most checks see the same desktop.
+        if (UserDefaults.standard.dictionary(forKey: Self.memoryKey) as NSDictionary?)?.isEqual(to: value) != true {
+            UserDefaults.standard.set(value, forKey: Self.memoryKey)
+        }
+    }
+
+    private func loadMemory() {
+        guard let saved = UserDefaults.standard.dictionary(forKey: Self.memoryKey),
+              let setup = saved["setup"] as? String,
+              let layout = saved["layout"] as? String,
+              let data = saved["icons"] as? Data,
+              let icons = try? JSONDecoder().decode([IconPosition].self, from: data)
+        else { return }
+        sync.recall(icons.map(Self.spot), key: LayoutSync.Key(setup: setup, layout: layout))
     }
 
     /// The layout last restored or saved on `setup`, else its auto-restore

@@ -50,7 +50,8 @@ public enum DesktopChange {
 /// It compares with a baseline: the layout as saved, so a file added while
 /// tracking was paused still reaches the layout. With no baseline (after a
 /// display change, say) it waits until the layout's icons are back where it
-/// saved them, so an undock pile is never saved over a good layout.
+/// saved them, or the desktop is exactly as it last saw it while tracking, so
+/// an undock pile is never saved over a good layout.
 public struct LayoutSync: Equatable {
     /// The display setup and layout a baseline belongs to.
     public struct Key: Equatable {
@@ -85,6 +86,12 @@ public struct LayoutSync: Equatable {
     private var candidate: [IconSpot]?
     /// The desktop the user was last asked about.
     private var asked: [IconSpot]?
+    /// The desktop at the last check while tracking, and what it was tracked
+    /// against. Still exactly like this after tracking stopped (a wake, a mode
+    /// change, a relaunch), nothing has re-laid it out, so its differences
+    /// from the layout are still the user's.
+    private var lastSeen: [IconSpot]?
+    private var lastSeenKey: Key?
 
     public init() {}
 
@@ -102,11 +109,36 @@ public struct LayoutSync: Equatable {
         isTracking(key) ? asked : nil
     }
 
-    /// Stop tracking until the desktop matches the layout again. Keeps
-    /// `asked`, so a question already on screen isn't asked twice.
+    /// The last desktop seen while tracking, to keep across a relaunch.
+    public var memory: (desktop: [IconSpot], key: Key)? {
+        guard let lastSeen, let lastSeenKey else { return nil }
+        return (lastSeen, lastSeenKey)
+    }
+
+    /// Restore `memory` from an earlier run.
+    public mutating func recall(_ desktop: [IconSpot], key: Key) {
+        lastSeen = desktop
+        lastSeenKey = key
+    }
+
+    /// Stop tracking until the desktop matches the layout, or is back as last
+    /// seen. Keeps `asked`, so a question already on screen isn't asked twice.
     public mutating func forget() {
         baseline = nil
         candidate = nil
+    }
+
+    /// The question was taken back, or the mode changed: judge the desktop
+    /// afresh at the next check, asking again if it still differs.
+    public mutating func reconsider() {
+        candidate = nil
+        asked = nil
+    }
+
+    /// The desktop or the layouts were rewritten (a restore, an undo, an
+    /// import): nothing from before still holds.
+    public mutating func reset() {
+        self = LayoutSync()
     }
 
     /// Track changes from `layout`, the positions the layout `key` names now
@@ -122,10 +154,19 @@ public struct LayoutSync: Equatable {
                                  key: Key, automatic: Bool) -> Step {
         if key != self.key {
             forget()
+            asked = nil
             self.key = key
         }
+        // Every check while tracking, whatever it returns.
+        defer {
+            if baseline != nil {
+                lastSeen = desktop
+                lastSeenKey = key
+            }
+        }
         if baseline == nil {
-            guard DesktopChange.matches(layout: layout, desktop: desktop) else { return .idle }
+            let asLastSeen = lastSeenKey == key && lastSeen.map { !DesktopChange.differs($0, desktop) } == true
+            guard asLastSeen || DesktopChange.matches(layout: layout, desktop: desktop) else { return .idle }
             // Keeps `asked`: re-arming must not repeat a question already asked.
             baseline = layout
             if !DesktopChange.differs(layout, desktop) { return .armed }

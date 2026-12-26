@@ -229,4 +229,89 @@ final class DesktopChangeTests: XCTestCase {
         sync.rebase(d1, key: key)
         XCTAssertEqual(sync.observe(d1, layout: d1, key: key, automatic: false), .idle)
     }
+
+    // MARK: - After tracking stops
+
+    private func asked(_ sync: inout LayoutSync, _ desktop: [IconSpot]) {
+        sync.rebase(d0, key: key)
+        _ = sync.observe(desktop, layout: d0, key: key, automatic: false)
+        XCTAssertEqual(sync.observe(desktop, layout: d0, key: key, automatic: false), .ask(desktop))
+    }
+
+    func testModeChangeAppliesTheChangeOnScreen() {
+        var sync = LayoutSync()
+        asked(&sync, d1)
+        sync.reconsider()
+        XCTAssertTrue(sync.isArmed)
+        XCTAssertEqual(sync.observe(d1, layout: d0, key: key, automatic: true), .waitToConfirm)
+        XCTAssertEqual(sync.observe(d1, layout: d0, key: key, automatic: true), .update(d1))
+    }
+
+    func testTrackingResumesWhenNothingMovedMeanwhile() {
+        // A wake or display event stopped tracking and took the question back.
+        var sync = LayoutSync()
+        asked(&sync, d1)
+        sync.forget()
+        sync.reconsider()
+        XCTAssertEqual(sync.observe(d1, layout: d0, key: key, automatic: false), .waitToConfirm)
+        XCTAssertTrue(sync.isArmed)
+        XCTAssertEqual(sync.observe(d1, layout: d0, key: key, automatic: false), .ask(d1))
+    }
+
+    func testResumingKeepsAQuestionStillOnScreen() {
+        var sync = LayoutSync()
+        asked(&sync, d1)
+        sync.forget()
+        XCTAssertEqual(sync.observe(d1, layout: d0, key: key, automatic: false), .idle)
+        XCTAssertTrue(sync.isArmed)
+        XCTAssertEqual(sync.observe(d2, layout: d0, key: key, automatic: false), .waitToConfirm)
+        XCTAssertEqual(sync.observe(d2, layout: d0, key: key, automatic: false), .ask(d2))
+    }
+
+    func testPileAfterTrackingStopsDoesNotResume() {
+        var sync = LayoutSync()
+        asked(&sync, d1)
+        sync.forget()
+        sync.reconsider()
+        let pile = [s("a", 0, 0), s("b", 0, 0)]
+        XCTAssertEqual(sync.observe(pile, layout: d0, key: key, automatic: true), .idle)
+        XCTAssertFalse(sync.isArmed)
+    }
+
+    func testLastSeenDesktopBelongsToItsLayout() {
+        var sync = LayoutSync()
+        asked(&sync, d1)
+        sync.forget()
+        let other = LayoutSync.Key(setup: "A", layout: "M")
+        XCTAssertEqual(sync.observe(d1, layout: d0, key: other, automatic: true), .idle)
+        XCTAssertFalse(sync.isArmed)
+    }
+
+    func testResetForgetsTheLastSeenDesktop() {
+        // A restore, undo or import rewrote the desktop or the layouts.
+        var sync = LayoutSync()
+        asked(&sync, d1)
+        sync.reset()
+        XCTAssertEqual(sync.observe(d1, layout: d0, key: key, automatic: true), .idle)
+        XCTAssertFalse(sync.isArmed)
+        XCTAssertNil(sync.memory)
+    }
+
+    func testMemoryIsTheLastDesktopSeenWhileTracking() {
+        var sync = LayoutSync()
+        sync.rebase(d0, key: key)
+        _ = sync.observe(d1, layout: d0, key: key, automatic: false)
+        XCTAssertEqual(sync.memory?.desktop, d1)
+        XCTAssertEqual(sync.memory?.key, key)
+        sync.forget()
+        _ = sync.observe([s("a", 0, 0), s("b", 0, 0)], layout: d0, key: key, automatic: false)
+        XCTAssertEqual(sync.memory?.desktop, d1)
+    }
+
+    func testRecalledDesktopResumesAfterRelaunch() {
+        var sync = LayoutSync()
+        sync.recall(d1, key: key)
+        XCTAssertEqual(sync.observe(d1, layout: d0, key: key, automatic: false), .waitToConfirm)
+        XCTAssertEqual(sync.observe(d1, layout: d0, key: key, automatic: false), .ask(d1))
+    }
 }
