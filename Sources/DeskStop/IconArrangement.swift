@@ -8,7 +8,11 @@ struct IconPosition: Codable {
 }
 
 struct SnapshotResult {
+    /// Icons on a display: the desktop as the user sees it.
     let positions: [IconPosition]
+    /// Icons off every display, where Finder can leave one when a display is
+    /// unplugged. Never saved or compared: no one can see them there.
+    let offscreen: [IconPosition]
     let settings: FinderDesktopSettings
 }
 
@@ -23,6 +27,8 @@ struct RestoreResult {
     /// Icons not in the configuration that a restored icon or another such
     /// icon sat on, and that were moved to the first free slot.
     let movedAside: [String]
+    /// Icons that were off every display, moved to the first free slot.
+    let broughtBack: [String]
     let settings: FinderDesktopSettings
 
     /// Every item that did not end up where it was saved.
@@ -50,6 +56,9 @@ struct RestoreResult {
         }
         if !movedAside.isEmpty {
             lines.append("Moved \(Self.quotedList(movedAside)) out of the way.")
+        }
+        if !broughtBack.isEmpty {
+            lines.append("Moved \(Self.quotedList(broughtBack)) back on screen.")
         }
         return lines
     }
@@ -100,10 +109,14 @@ enum IconArrangement {
         return rows
         """
         let raw = try runAppleScript(script)
-        return SnapshotResult(
-            positions: parsePositions(raw),
-            settings: FinderSettings.read()
-        )
+        let displays = displayAreas()
+        var positions: [IconPosition] = []
+        var offscreen: [IconPosition] = []
+        for p in parsePositions(raw) {
+            if spot(p).isOffEvery(displays) { offscreen.append(p) } else { positions.append(p) }
+        }
+        return SnapshotResult(positions: positions, offscreen: offscreen,
+                              settings: FinderSettings.read())
     }
 
     // MARK: - Restore
@@ -125,18 +138,17 @@ enum IconArrangement {
     static func restore(positions: [IconPosition]) throws -> RestoreResult {
         // Before the first move, so the watcher never mistakes this for the user.
         DesktopWatcher.desktopRewritten()
-        let written = try write(positions)
-        // Only after a restore that moved something: an all-missing restore
-        // has put nothing on top of anything.
-        let movedAside = written.succeeded.isEmpty
-            ? []
-            : clearOverlaps(restoredNames: Set(positions.map(\.name)))
+        let shown = onScreen(positions)
+        let written = try write(shown)
+        // An all-missing restore has put nothing on top of anything.
+        let tidied = clearOverlaps(restoredNames: written.succeeded.isEmpty ? [] : Set(shown.map(\.name)))
         return RestoreResult(
-            attempted: positions.count,
+            attempted: shown.count,
             succeeded: written.succeeded.count,
             missing: written.missing,
             failed: written.failed,
-            movedAside: movedAside,
+            movedAside: tidied.movedAside,
+            broughtBack: tidied.broughtBack,
             settings: FinderSettings.read()
         )
     }
@@ -221,27 +233,44 @@ enum IconArrangement {
         return result
     }
 
+    /// The saved spots on a display. One off every display would hide the
+    /// icon, so a restore places it like an unsaved one instead, and changes
+    /// are tracked as if it weren't saved.
+    static func onScreen(_ positions: [IconPosition]) -> [IconPosition] {
+        let displays = displayAreas()
+        return positions.filter { !spot($0).isOffEvery(displays) }
+    }
+
     // MARK: - Overlaps
+
+    /// Moves icons off every display to free slots on the main display, the
+    /// way Finder places new files, and returns their names.
+    static func bringBackLost() -> [String] {
+        clearOverlaps(restoredNames: []).broughtBack
+    }
 
     /// Moves icons that are not in the configuration out from under the
     /// restored ones, and apart where they're stacked on each other, lining
-    /// them up the way Finder places new files. Best effort: a failure here
-    /// is logged and the restore still counts, since every saved icon is
-    /// already in place.
+    /// them up the way Finder places new files. Icons off every display get
+    /// a free slot too; with nothing restored, only they move. Best effort: a
+    /// failure here is logged and the restore still counts, since every
+    /// saved icon is already in place.
     /// Undo covers this too: every restore stashes the whole desktop first.
-    private static func clearOverlaps(restoredNames: Set<String>) -> [String] {
+    private static func clearOverlaps(restoredNames: Set<String>) -> (movedAside: [String], broughtBack: [String]) {
         do {
-            let spots = try snapshot().positions.map { IconSpot(name: $0.name, x: $0.x, y: $0.y) }
-            let restored = spots.filter { restoredNames.contains($0.name) }
-            let others = spots.filter { !restoredNames.contains($0.name) }
-            guard !restored.isEmpty, !others.isEmpty else { return [] }
+            let snap = try snapshot()
+            let spots = snap.positions.map(spot)
+            let lost = snap.offscreen.map(spot)
+            let restored = restoredNames.isEmpty ? spots : spots.filter { restoredNames.contains($0.name) }
+            let others = restoredNames.isEmpty ? [] : spots.filter { !restoredNames.contains($0.name) }
+            guard !lost.isEmpty || (!restored.isEmpty && !others.isEmpty) else { return ([], []) }
 
             let finder = FinderSettings.readIconLayout()
             let pitch = GridPitch.measured(from: spots, fallback: finder.pitch, floor: finder.iconSize)
-            guard let area = mainDisplayArea(pitch: pitch) else { return [] }
-            let moves = CollisionResolver.relocations(restored: restored, others: others,
+            guard let area = mainDisplayArea(pitch: pitch) else { return ([], []) }
+            let moves = CollisionResolver.relocations(restored: restored, others: others, lost: lost,
                                                       pitch: pitch, area: area)
-            guard !moves.isEmpty else { return [] }
+            guard !moves.isEmpty else { return ([], []) }
 
             let written = try write(moves.map { IconPosition(name: $0.name, x: $0.x, y: $0.y) })
             // A MISMATCH here means Finder snapped the icon to its grid,
@@ -249,12 +278,28 @@ enum IconArrangement {
             let moved = written.succeeded + written.failed
                 .filter { $0.reason.hasPrefix("Finder accepted") }
                 .map(\.name)
-            NSLog("DeskStop moved \(moved.count) overlapping icon(s) aside: \(moved)")
-            return moved
+            let lostNames = Set(lost.map(\.name))
+            NSLog("DeskStop moved \(moved.count) overlapping or off-screen icon(s): \(moved)")
+            return (moved.filter { !lostNames.contains($0) }, moved.filter { lostNames.contains($0) })
         } catch {
             NSLog("DeskStop couldn't clear overlapping icons: \(error)")
-            return []
+            return ([], [])
         }
+    }
+
+    /// Every display the desktop spans, in Finder's desktop coordinates:
+    /// CoreGraphics' global space, from the main display's top-left with y
+    /// growing down. Active, not online: a monitor that's switched off can
+    /// stay online, reporting another display's bounds.
+    private static func displayAreas() -> [DesktopArea] {
+        DisplayIdentity.activeDisplayIDs().map {
+            let b = CGDisplayBounds($0)
+            return DesktopArea(minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY)
+        }
+    }
+
+    private static func spot(_ p: IconPosition) -> IconSpot {
+        IconSpot(name: p.name, x: p.x, y: p.y)
     }
 
     /// Where a moved icon may go: the main display below the menu bar and

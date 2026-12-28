@@ -282,20 +282,16 @@ final class DesktopWatcher {
             return
         }
 
-        let setup = displayMonitor.currentConfiguration.key
-        // Layouts for these displays that put icons back; none, nothing to keep
-        // up to date, so Finder isn't asked.
-        let usable = presetStore.list().filter {
-            $0.categoryKey == setup && $0.restoreIconPositions != false && !$0.positions.isEmpty
-        }
-        guard !usable.isEmpty else {
-            sync.forget()
-            return
-        }
         let desktop: [IconSpot]
         let started = Date()
         do {
-            desktop = try IconArrangement.snapshot().positions.map(Self.spot)
+            var snapshot = try IconArrangement.snapshot()
+            // Finder can leave an icon off every display when one is unplugged,
+            // where no one can see it. Brought back with or without a layout.
+            if !snapshot.offscreen.isEmpty, !IconArrangement.bringBackLost().isEmpty {
+                snapshot = try IconArrangement.snapshot()
+            }
+            desktop = snapshot.positions.map(Self.spot)
         } catch {
             NSLog("DeskStop desktop check skipped: \(error.localizedDescription)")
             return
@@ -305,11 +301,22 @@ final class DesktopWatcher {
         if took > 0.25 {
             NSLog("DeskStop desktop check took \(String(format: "%.2f", took)) s for \(desktop.count) icons")
         }
+
+        let setup = displayMonitor.currentConfiguration.key
+        // Layouts for these displays that put icons back; none, nothing to keep
+        // up to date.
+        let usable = presetStore.list().filter {
+            $0.categoryKey == setup && $0.restoreIconPositions != false && !$0.positions.isEmpty
+        }
+        guard !usable.isEmpty else {
+            sync.forget()
+            return
+        }
         guard let layout = activeLayout(forSetup: setup, among: usable, desktop: desktop) else {
             sync.forget()
             return
         }
-        let saved = layout.positions.map(Self.spot)
+        let saved = IconArrangement.onScreen(layout.positions).map(Self.spot)
         let key = LayoutSync.Key(setup: setup, layout: layout.id.uuidString)
         // Just restored or saved: track from the layout itself, so files it
         // lacks (added since, or moved aside by the restore) still reach it.
@@ -380,7 +387,7 @@ final class DesktopWatcher {
             return layout
         }
         let matching = usable.filter {
-            DesktopChange.matches(layout: $0.positions.map(Self.spot), desktop: desktop)
+            DesktopChange.matches(layout: IconArrangement.onScreen($0.positions).map(Self.spot), desktop: desktop)
         }
         guard matching.count == 1 else { return nil }
         ActiveLayouts.set(matching[0].id, forSetup: setup)

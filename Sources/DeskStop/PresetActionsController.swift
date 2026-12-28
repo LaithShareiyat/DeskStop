@@ -565,6 +565,9 @@ final class PresetActionsController: NSObject {
                 if !result.movedAside.isEmpty {
                     info += "\n\nMoved \(RestoreResult.quotedList(result.movedAside)) out of the way."
                 }
+                if !result.broughtBack.isEmpty {
+                    info += "\n\nMoved \(RestoreResult.quotedList(result.broughtBack)) back on screen."
+                }
                 Alerts.show(title: result.problemTitle ?? "Couldn't restore every icon",
                             info: info, style: .warning)
             }

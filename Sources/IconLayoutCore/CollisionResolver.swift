@@ -11,6 +11,14 @@ public struct IconSpot: Equatable {
         self.x = x
         self.y = y
     }
+
+    /// On none of `displays`, so no one can see it: Finder can leave an icon
+    /// there when a display is unplugged. Never true when no display is known.
+    public func isOffEvery(_ displays: [DesktopArea]) -> Bool {
+        !displays.isEmpty && !displays.contains {
+            x >= $0.minX && x <= $0.maxX && y >= $0.minY && y <= $0.maxY
+        }
+    }
 }
 
 /// The size of one icon slot on the desktop: icon, label and spacing.
@@ -82,7 +90,8 @@ public struct DesktopArea: Equatable {
 /// place the two are drawn on top of each other. This finds those icons, and
 /// any stacked on each other, and lines them up in the free slots the way
 /// Finder places new files. Restored icons are never moved: the configuration
-/// is what the user asked for.
+/// is what the user asked for. Icons off every display, where no one can see
+/// them, get a free slot the same way.
 public enum CollisionResolver {
     /// Two icons overlap when they are less than one slot apart on both axes.
     public static func overlaps(_ a: IconSpot, _ b: IconSpot, pitch: GridPitch) -> Bool {
@@ -90,12 +99,13 @@ public enum CollisionResolver {
     }
 
     /// New positions for the icons in `others` that overlap a restored icon
-    /// or another icon in `others`. Of two stacked in `others`, the first by
-    /// name stays.
+    /// or another icon in `others`, and for every icon in `lost`. Of two
+    /// stacked in `others`, the first by name stays.
     ///
     /// - Parameters:
     ///   - restored: where the configuration's icons ended up.
-    ///   - others: every other icon on the desktop, where it is now.
+    ///   - others: every other icon on a display, where it is now.
+    ///   - lost: icons off every display, which always move.
     ///   - area: the slot centres a moved icon may take, filled from the
     ///     top-right corner down each column, then the next column left, on
     ///     the grid the icons in it already sit on (up to half a slot outside
@@ -104,6 +114,7 @@ public enum CollisionResolver {
     ///   icon with no free slot inside `area` is left where it is and omitted.
     public static func relocations(restored: [IconSpot],
                                    others: [IconSpot],
+                                   lost: [IconSpot] = [],
                                    pitch: GridPitch,
                                    area: DesktopArea) -> [IconSpot] {
         guard pitch.width > 0, pitch.height > 0 else { return [] }
@@ -134,7 +145,7 @@ public enum CollisionResolver {
             .map { $0 + ((area.minY - $0) / pitch.height).rounded() * pitch.height } ?? area.minY
 
         var moves: [IconSpot] = []
-        for icon in inTheWay {
+        for icon in (inTheWay + lost).sorted(by: { $0.name < $1.name }) {
             guard let slot = firstFreeSlot(for: icon.name, from: startX, startY, occupied: occupied,
                                            pitch: pitch, area: area)
             else { continue }

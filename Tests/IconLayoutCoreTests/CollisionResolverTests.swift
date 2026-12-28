@@ -109,6 +109,49 @@ final class CollisionResolverTests: XCTestCase {
         XCTAssertEqual(moves, [spot("Y", 1000, 0)])
     }
 
+    // MARK: - Off every display
+
+    // Finder's coordinates for a laptop alone, and docked with a 5K display
+    // (main) and a portrait display to its left.
+    private let laptopAlone = [DesktopArea(minX: 0, minY: 0, maxX: 1512, maxY: 982)]
+    private let docked = [DesktopArea(minX: 0, minY: 0, maxX: 2560, maxY: 1440),
+                          DesktopArea(minX: -1440, minY: -578, maxX: 0, maxY: 1982),
+                          DesktopArea(minX: 2560, minY: 359, maxX: 4072, maxY: 1341)]
+
+    func testIconFinderLeftAboveTheLaptopIsOffEveryDisplay() {
+        // Unplugging the portrait display, Finder kept the icon's distance from
+        // the bottom-right corner, which is above the top of the laptop.
+        XCTAssertTrue(spot("PDF", 1468, -189).isOffEvery(laptopAlone))
+        XCTAssertFalse(spot("PDF", 1464, 82).isOffEvery(laptopAlone))
+    }
+
+    func testIconOnASideDisplayIsOnScreen() {
+        XCTAssertFalse(spot("PDF", -44, 811).isOffEvery(docked))
+        XCTAssertTrue(spot("PDF", 1468, -189).isOffEvery(docked))
+    }
+
+    func testNothingIsOffWhenNoDisplayIsKnown() {
+        XCTAssertFalse(spot("PDF", 1468, -189).isOffEvery([]))
+    }
+
+    func testIconOffEveryDisplayTakesTheFirstFreeSlot() {
+        let laptop = DesktopArea(minX: 44, minY: 91, maxX: 1468, maxY: 859)
+        let column = stride(from: 82.0, through: 718, by: 106).map { spot("\($0)", 1464, $0) }
+        let moves = CollisionResolver.relocations(
+            restored: column, others: [], lost: [spot("PDF", 1468, -189)],
+            pitch: GridPitch(width: 88, height: 106), area: laptop)
+        XCTAssertEqual(moves, [spot("PDF", 1464, 824)])
+    }
+
+    func testLostAndOverlappingIconsLineUpInNameOrder() {
+        let moves = CollisionResolver.relocations(
+            restored: [spot("A", 1000, 0)],
+            others: [spot("C", 1000, 0)],
+            lost: [spot("B", 5000, 5000)],
+            pitch: pitch, area: area)
+        XCTAssertEqual(moves, [spot("B", 1000, 100), spot("C", 1000, 200)])
+    }
+
     // MARK: - Measured grid
 
     private let guess = GridPitch(width: 80, height: 100)
